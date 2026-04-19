@@ -25,11 +25,42 @@ async function request<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<ApiResponse<T>> {
-  const res = await fetch(`${BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  })
-  const json = await res.json()
+  let res: Response
+  try {
+    res = await fetch(`${BASE_URL}${path}`, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    })
+  } catch (networkErr) {
+    const msg = networkErr instanceof Error ? networkErr.message : "Network error"
+    return { success: false, error: msg }
+  }
+
+  // Attempt to parse JSON body for both success and error responses
+  let json: unknown
+  try {
+    json = await res.json()
+  } catch {
+    // Non-JSON body (e.g. empty 204 or plain text error)
+    if (!res.ok) {
+      return { success: false, error: `HTTP ${res.status}: ${res.statusText}` }
+    }
+    return { success: true }
+  }
+
+  if (!res.ok) {
+    // FastAPI error bodies are shaped as { detail: string | object }
+    const detail =
+      (json as { detail?: string | { msg?: string }[] } | undefined)?.detail
+    let errMsg = `HTTP ${res.status}`
+    if (typeof detail === "string") {
+      errMsg = detail
+    } else if (Array.isArray(detail) && detail.length > 0) {
+      errMsg = detail.map((d) => d?.msg ?? JSON.stringify(d)).join("; ")
+    }
+    return { success: false, error: errMsg }
+  }
+
   return json as ApiResponse<T>
 }
 
@@ -142,6 +173,10 @@ export const feesApi = {
     request<FeeConfig>(`/payment-gateway/fees/${id}`, {
       method: "PUT",
       body: JSON.stringify(payload),
+    }),
+  delete: (id: number) =>
+    request<FeeConfig>(`/payment-gateway/fees/${id}`, {
+      method: "DELETE",
     }),
 }
 

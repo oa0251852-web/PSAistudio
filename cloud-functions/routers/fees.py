@@ -82,3 +82,13 @@ async def update_fee_config(fee_id: int, payload: FeeConfigUpdate):
     fc.update(update_fields)
     fc["updatedAt"] = ts
     return {"success": True, "data": fc}
+
+
+@router.delete("/{fee_id}")
+async def delete_fee_config(fee_id: int):
+    """Delete a fee configuration by ID."""
+    if fee_id not in fee_configs:
+        raise HTTPException(status_code=404, detail="Fee config not found")
+
+    deleted = fee_configs.pop(fee_id)
+    return {"success": True, "data": deleted}

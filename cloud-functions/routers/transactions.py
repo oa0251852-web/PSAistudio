@@ -33,16 +33,32 @@ router = APIRouter(prefix="/api/payment-gateway/transactions", tags=["transactio
 
 
 def _calculate_fee(bank_code: str, amount: float) -> float:
-    """Find the best matching FeeConfig and calculate fee for given amount."""
+    """Find the best matching FeeConfig and calculate fee for given amount.
+
+    Matching rules (in priority order):
+    1. The fee config must be active.
+    2. If bankCode is set on the config it must match; configs with bankCode=None
+       are catch-all and match any bank.
+    3. When multiple configs match, bank-specific beats catch-all.
+    4. minAmount / maxAmount constrain the amount range (0 means no bound).
+    """
     best: Optional[dict] = None
 
     for fc in fee_configs.values():
         if not fc["isActive"]:
             continue
-        # Match by bankCode or catch-all (bankCode is None)
+        # Match by bankCode or catch-all (bankCode is None/empty)
         if fc["bankCode"] and fc["bankCode"] != bank_code:
             continue
-        # Prefer bank-specific over generic
+        # Check amount range: minAmount=0 means no lower bound;
+        # maxAmount=0 means no upper bound.
+        min_amt: float = fc.get("minAmount") or 0.0
+        max_amt: float = fc.get("maxAmount") or 0.0
+        if min_amt > 0 and amount < min_amt:
+            continue
+        if max_amt > 0 and amount > max_amt:
+            continue
+        # Prefer bank-specific over generic catch-all
         if best is None or (fc["bankCode"] == bank_code and best["bankCode"] is None):
             best = fc
 
@@ -146,6 +162,7 @@ async def approve_withdrawal(withdrawal_id: int, payload: WithdrawalApprove):
     ts = now_iso()
     wr["status"] = "APPROVED"
     wr["approvedAt"] = ts
+    wr["approvedBy"] = payload.approvedBy or "system"
     wr["updatedAt"] = ts
     return {"success": True, "data": wr}
 
