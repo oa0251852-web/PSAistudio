@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react"
 import type { WithdrawalRequest } from "@/types/payment"
 import { withdrawalsApi } from "@/lib/api"
+import DashboardLayout from "@/components/layout/DashboardLayout"
 
 const STATUS_COLORS: Record<string, string> = {
   PENDING: "bg-yellow-900/30 text-yellow-400 border-yellow-800/40",
@@ -18,6 +19,7 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
+  const [approverInput, setApproverInput] = useState("admin@example.com")
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -45,9 +47,10 @@ export default function AdminPage() {
     setError(null)
     setSuccess(null)
     try {
-      const res = await withdrawalsApi.approve(id, "admin@example.com")
+      const approvedBy = approverInput.trim() || "admin"
+      const res = await withdrawalsApi.approve(id, approvedBy)
       if (res.success) {
-        setSuccess(`Withdrawal #${id} approved successfully`)
+        setSuccess(`Withdrawal #${id} approved by ${approvedBy}`)
         loadData()
       } else {
         setError(res.error ?? "Approval failed")
@@ -63,7 +66,6 @@ export default function AdminPage() {
     setLoadingId(id)
     setError(null)
     setSuccess(null)
-    // Auto-generate a transactionId for processing
     const txnId = `TXN-${refNumber}-${Date.now()}`
     try {
       const res = await withdrawalsApi.process(id, txnId)
@@ -78,6 +80,11 @@ export default function AdminPage() {
     } finally {
       setLoadingId(null)
     }
+  }
+
+  const handleRetry = () => {
+    setError(null)
+    loadData()
   }
 
   const WithdrawalCard = ({
@@ -150,71 +157,100 @@ export default function AdminPage() {
   )
 
   return (
-    <div className="min-h-screen bg-black text-white p-6">
-      <div className="max-w-5xl mx-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <div>
-            <a href="/" className="text-sm text-gray-500 hover:text-[#00BFA5] transition-colors">← Home</a>
-            <h1 className="text-3xl font-bold text-white mt-1">Admin Panel</h1>
-            <p className="text-gray-400 text-sm mt-1">Approve and process withdrawal requests</p>
-          </div>
+    <DashboardLayout
+      title="Admin Panel"
+      subtitle="Approve and process withdrawal requests"
+      action={
+        <button
+          onClick={loadData}
+          disabled={loading}
+          className="px-4 py-2 bg-gray-800 hover:bg-gray-700 disabled:opacity-50 text-gray-300 rounded-lg text-sm transition-colors"
+        >
+          {loading ? "Loading…" : "Refresh"}
+        </button>
+      }
+    >
+      {/* Alerts */}
+      {error && (
+        <div className="mb-4 p-3 bg-red-900/30 border border-red-500/30 rounded-lg text-red-400 text-sm flex items-center justify-between gap-3">
+          <span>{error}</span>
           <button
-            onClick={loadData}
-            className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg text-sm transition-colors"
+            onClick={handleRetry}
+            className="text-xs underline text-red-300 hover:text-red-200 flex-shrink-0"
           >
-            {loading ? "Loading…" : "Refresh"}
+            Retry
           </button>
         </div>
+      )}
+      {success && (
+        <div className="mb-4 p-3 bg-green-900/30 border border-green-500/30 rounded-lg text-green-400 text-sm">{success}</div>
+      )}
 
-        {/* Alerts */}
-        {error && (
-          <div className="mb-4 p-3 bg-red-900/30 border border-red-500/30 rounded-lg text-red-400 text-sm">{error}</div>
-        )}
-        {success && (
-          <div className="mb-4 p-3 bg-green-900/30 border border-green-500/30 rounded-lg text-green-400 text-sm">{success}</div>
-        )}
+      {/* Approver identity */}
+      <div className="mb-6 p-4 bg-gray-900/50 border border-gray-700/50 rounded-xl flex items-center gap-4">
+        <label className="text-xs text-gray-400 flex-shrink-0">Approver ID / Email</label>
+        <input
+          value={approverInput}
+          onChange={e => setApproverInput(e.target.value)}
+          placeholder="e.g. admin@example.com"
+          className="flex-1 bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#00BFA5]"
+        />
+        <span className="text-xs text-gray-600">Used as approvedBy when approving withdrawals</span>
+      </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Pending Withdrawals */}
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-yellow-400">Pending Approvals</h2>
-              <span className="px-2 py-0.5 rounded-full bg-yellow-900/30 text-yellow-400 text-xs font-mono">
-                {pendingWithdrawals.length}
-              </span>
-            </div>
-            {pendingWithdrawals.length === 0 ? (
-              <div className="py-8 text-center text-gray-600 border border-gray-800 rounded-xl text-sm">
-                No pending withdrawals
-              </div>
-            ) : (
-              pendingWithdrawals.map(wd => (
-                <WithdrawalCard key={wd.id} wd={wd} showApprove />
-              ))
-            )}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Pending Withdrawals */}
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-semibold text-yellow-400">Pending Approvals</h2>
+            <span className="px-2 py-0.5 rounded-full bg-yellow-900/30 text-yellow-400 text-xs font-mono">
+              {pendingWithdrawals.length}
+            </span>
           </div>
-
-          {/* Approved — awaiting processing */}
-          <div className="space-y-4">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold text-blue-400">Approved — Awaiting Process</h2>
-              <span className="px-2 py-0.5 rounded-full bg-blue-900/30 text-blue-400 text-xs font-mono">
-                {approvedWithdrawals.length}
-              </span>
-            </div>
-            {approvedWithdrawals.length === 0 ? (
-              <div className="py-8 text-center text-gray-600 border border-gray-800 rounded-xl text-sm">
-                No approved withdrawals awaiting processing
+          {loading && pendingWithdrawals.length === 0 ? (
+            <div className="py-8 text-center border border-gray-800 rounded-xl">
+              <div className="flex items-center justify-center gap-2 text-gray-600 text-sm">
+                <div className="w-4 h-4 border-2 border-gray-600 border-t-yellow-400 rounded-full animate-spin" />
+                Loading…
               </div>
-            ) : (
-              approvedWithdrawals.map(wd => (
-                <WithdrawalCard key={wd.id} wd={wd} showProcess />
-              ))
-            )}
+            </div>
+          ) : pendingWithdrawals.length === 0 ? (
+            <div className="py-8 text-center text-gray-600 border border-gray-800 rounded-xl text-sm">
+              No pending withdrawals
+            </div>
+          ) : (
+            pendingWithdrawals.map(wd => (
+              <WithdrawalCard key={wd.id} wd={wd} showApprove />
+            ))
+          )}
+        </div>
+
+        {/* Approved — awaiting processing */}
+        <div className="space-y-4">
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-semibold text-blue-400">Approved — Awaiting Process</h2>
+            <span className="px-2 py-0.5 rounded-full bg-blue-900/30 text-blue-400 text-xs font-mono">
+              {approvedWithdrawals.length}
+            </span>
           </div>
+          {loading && approvedWithdrawals.length === 0 ? (
+            <div className="py-8 text-center border border-gray-800 rounded-xl">
+              <div className="flex items-center justify-center gap-2 text-gray-600 text-sm">
+                <div className="w-4 h-4 border-2 border-gray-600 border-t-blue-400 rounded-full animate-spin" />
+                Loading…
+              </div>
+            </div>
+          ) : approvedWithdrawals.length === 0 ? (
+            <div className="py-8 text-center text-gray-600 border border-gray-800 rounded-xl text-sm">
+              No approved withdrawals awaiting processing
+            </div>
+          ) : (
+            approvedWithdrawals.map(wd => (
+              <WithdrawalCard key={wd.id} wd={wd} showProcess />
+            ))
+          )}
         </div>
       </div>
-    </div>
+    </DashboardLayout>
   )
 }
